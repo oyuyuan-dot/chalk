@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>閃避粉筆 (Chalk Dodge)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b221e;
+      touch-action: none;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .score-box {
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 18px;
+      font-weight: bold;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    .score-box span {
+      color: #ffd32a;
+      margin-left: 6px;
+    }
+    .top-btn {
+      pointer-events: auto;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .top-btn:hover {
+      background: rgba(0, 0, 0, 0.85);
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 20, 17, 0.72);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      text-align: center;
+      padding: 20px;
+      z-index: 20;
+    }
+    .overlay h1 {
+      font-size: 2.2rem;
+      color: #ffd32a;
+      margin-bottom: 10px;
+      text-shadow: 0 3px 12px rgba(0, 0, 0, 0.6);
+    }
+    .overlay p {
+      font-size: 1rem;
+      color: #e5e7eb;
+      max-width: 420px;
+      line-height: 1.6;
+      margin-bottom: 18px;
+    }
+    .btn {
+      background: #ffd32a;
+      color: #111827;
+      border: none;
+      padding: 12px 32px;
+      font-size: 1.15rem;
+      font-weight: bold;
+      border-radius: 999px;
+      cursor: pointer;
+      margin: 6px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+    .btn:active {
+      transform: scale(0.96);
+    }
+    .btn-secondary {
+      background: #374151;
+      color: #fff;
+    }
+    /* 設定視窗 */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      padding: 16px;
+    }
+    .modal-card {
+      background: #1f2937;
+      color: #fff;
+      width: 100%;
+      max-width: 460px;
+      border-radius: 16px;
+      padding: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal-card h2 {
+      font-size: 1.25rem;
+      color: #ffd32a;
+      margin-bottom: 10px;
+    }
+    .slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 10px;
+      border-radius: 10px;
+      margin-bottom: 10px;
+    }
+    .slot-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .slot img {
+      width: 46px;
+      height: 56px;
+      object-fit: cover;
+      border-radius: 50%;
+      background: repeating-conic-gradient(#555 0% 25%, #777 0% 50%) 50% / 10px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .slot input[type="file"] {
+      width: 160px;
+      font-size: 12px;
+      color: #d1d5db;
+    }
+    .hint-text {
+      font-size: 12px;
+      color: #9ca3af;
+      margin-bottom: 12px;
+      line-height: 1.5;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      margin-top: 12px;
+    }
+    .small-btn {
+      padding: 8px 14px;
+      font-size: 13px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="hud">
+    <div class="score-box">閃避<span id="score">0</span>｜最高<span id="highScore">0</span></div>
+    <button class="top-btn" onclick="openSettings()">⚙ 設定／匯出頭像</button>
+  </div>
+
+  <div id="startOverlay" class="overlay">
+    <h1>閃避粉筆</h1>
+    <p>
+      電腦：<b>← / →</b>（或 <b>A / D</b>）左右傾斜，按住 <b>↑ / W</b> 趴下閃避<br />
+      手機：左右拖曳傾斜，往上拖曳趴下、往下起身<br />
+      躲得越多會有更多老師加入，一直趴著會吃到高拋物線粉筆！
+    </p>
+    <button class="btn" onclick="startGame()">開始遊戲</button>
+    <button class="btn btn-secondary" onclick="openSettings()">換上 4 人去背頭像</button>
+  </div>
+
+  <div id="gameOverOverlay" class="overlay" style="display: none;">
+    <h1 style="color:#ff5252;">被打飛了！</h1>
+    <p id="finalScoreText">你成功閃避了 0 根粉筆</p>
+    <button class="btn" onclick="startGame()">再玩一次</button>
+  </div>
+
+  <div id="settingsModal" class="modal">
+    <div class="modal-card">
+      <h2>設定 4 人去背頭像（可單檔匯出）</h2>
+      <p class="hint-text">
+        選好照片後會自動裁成去背橢圓頭像，第 4 張（主角）可勾選「去除紅／純色背景」。設定完成點「下載單檔 index.html」，直接上傳到 GitHub 就免附圖片檔。
+      </p>
+
+      <div class="slot">
+        <div class="slot-info">
+          <img id="prev_t0" alt="老師1" />
+          <span>老師 1（主講台）</span>
+        </div>
+        <input type="file" accept="image/*" onchange="handleUpload(event, 't0', false)" />
+      </div>
+
+      <div class="slot">
+        <div class="slot-info">
+          <img id="prev_t1" alt="老師2" />
+          <span>老師 2</span>
+        </div>
+        <input type="file" accept="image/*" onchange="handleUpload(event, 't1', false)" />
+      </div>
+
+      <div class="slot">
+        <div class="slot-info">
+          <img id="prev_t2" alt="老師3" />
+          <span>老師 3</span>
+        </div>
+        <input type="file" accept="image/*" onchange="handleUpload(event, 't2', false)" />
+      </div>
+
+      <div class="slot">
+        <div class="slot-info">
+          <img id="prev_player" alt="主角" />
+          <div>
+            <div>主角</div>
+            <label style="font-size:11px; color:#93c5fd;">
+              <input type="checkbox" id="removeBgCheck" checked /> 自動去除外圍純色底
+            </label>
+          </div>
+        </div>
+        <input type="file" accept="image/*" onchange="handleUpload(event, 'player', document.getElementById('removeBgCheck').checked)" />
+      </div>
+
+      <div class="modal-actions">
+        <button class="small-btn" style="background:#10b981; color:#fff;" onclick="exportStandaloneHTML()">下載單檔 index.html</button>
+        <button class="small-btn" style="background:#6b7280; color:#fff;" onclick="closeSettings()">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 若透過「下載單檔 index.html」匯出，4 張 Base64 會自動寫入這裡 -->
+  <script id="embedded-faces-data">
+    window.EMBEDDED_FACES = {
+      t0: "",
+      t1: "",
+      t2: "",
+      player: ""
+    };
+  </script>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const highScoreEl = document.getElementById("highScore");
+    const startOverlay = document.getElementById("startOverlay");
+    const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const finalScoreText = document.getElementById("finalScoreText");
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // 載入頭像（優先用內嵌 Base64，其次用 localStorage）
+    const faceData = {
+      t0: window.EMBEDDED_FACES.t0 || localStorage.getItem("chalk_face_t0") || "",
+      t1: window.EMBEDDED_FACES.t1 || localStorage.getItem("chalk_face_t1") || "",
+      t2: window.EMBEDDED_FACES.t2 || localStorage.getItem("chalk_face_t2") || "",
+      player: window.EMBEDDED_FACES.player || localStorage.getItem("chalk_face_player") || ""
+    };
+
+    const faceImgs = {
+      t0: new Image(),
+      t1: new Image(),
+      t2: new Image(),
+      player: new Image()
+    };
+
+    function syncFaceImages() {
+      for (const k of ["t0", "t1", "t2", "player"]) {
+        if (faceData[k]) {
+          faceImgs[k].src = faceData[k];
+          document.getElementById("prev_" + k).src = faceData[k];
+        }
+      }
+    }
+    syncFaceImages();
+
+    function openSettings() {
+      document.getElementById("settingsModal").style.display = "flex";
+    }
+    function closeSettings() {
+      document.getElementById("settingsModal").style.display = "none";
+    }
+
+    // 圖片上傳後自動做橢圓去背裁切 + 可選邊緣純色去背
+    function handleUpload(event, key, removeBg) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const outW = 180, outH = 210;
+          const off = document.createElement("canvas");
+          off.width = outW;
+          off.height = outH;
+          const octx = off.getContext("2d");
+
+          // 以 cover 方式置中繪製
+          const scale = Math.max(outW / img.width, outH / img.height);
+          const sw = img.width * scale;
+          const sh = img.height * scale;
+          const sx = (outW - sw) / 2;
+          const sy = (outH - sh) / 2;
+
+          octx.save();
+          octx.beginPath();
+          octx.ellipse(outW / 2, outH / 2, outW * 0.44, outH * 0.46, 0, 0, Math.PI * 2);
+          octx.clip();
+          octx.drawImage(img, sx, sy, sw, sh);
+          octx.restore();
+
+          if (removeBg) {
+            const imgData = octx.getImageData(0, 0, outW, outH);
+            const d = imgData.data;
+            // 取左上接近邊緣的顏色作為背景色參考
+            const samplePoints = [
+              (Math.floor(outH * 0.2) * outW + Math.floor(outW * 0.2)) * 4,
+              (Math.floor(outH * 0.2) * outW + Math.floor(outW * 0.8)) * 4
+            ];
+            let br = 0, bg = 0, bb = 0, cnt = 0;
+            for (const p of samplePoints) {
+              if (d[p + 3] > 200) {
+                br += d[p]; bg += d[p + 1]; bb += d[p + 2]; cnt++;
+              }
+            }
+            if (cnt > 0) {
+              br /= cnt; bg /= cnt; bb /= cnt;
+              for (let i = 0; i < d.length; i += 4) {
+                if (d[i + 3] === 0) continue;
+                const dist = Math.hypot(d[i] - br, d[i + 1] - bg, d[i + 2] - bb);
+                if (dist < 78) {
+                  d[i + 3] = 0;
+                } else if (dist < 105) {
+                  d[i + 3] = Math.floor(d[i + 3] * ((dist - 78) / 27));
+                }
+              }
+              octx.putImageData(imgData, 0, 0);
+            }
+          }
+
+          const dataUrl = off.toDataURL("image/png");
+          faceData[key] = dataUrl;
+          localStorage.setItem("chalk_face_" + key, dataUrl);
+          syncFaceImages();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // 匯出包含 Base64 的單一 index.html
+    function exportStandaloneHTML() {
+      const clone = document.documentElement.cloneNode(true);
+      const modal = clone.querySelector("#settingsModal");
+      if (modal) modal.style.display = "none";
+      const dataScript = clone.querySelector("#embedded-faces-data");
+      if (dataScript) {
+        dataScript.textContent = `\n    window.EMBEDDED_FACES = ${JSON.stringify(faceData)};\n  `;
+      }
+      const html = "<!DOCTYPE html>\n" + clone.outerHTML;
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "index.html";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    // 遊戲狀態
+    let state = "start"; // start | playing | gameover
+    let score = 0;
+    let highScore = Number(localStorage.getItem("chalk_high_score") || 0);
+    highScoreEl.innerText = highScore;
+
+    // 玩家控制
+    const keys = { left: false, right: false, duck: false };
+    let playerLean = 0; // -1 (左) ~ 1 (右)
+    let targetLean = 0;
+    let playerDuck = 0; // 0 (坐直) ~ 1 (趴下)
+    let duckTimer = 0;
+    let knockback = null; // 被打飛動畫
+
+    // 拖曳控制（手機/滑鼠）
+    let dragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.duck = true;
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.duck = false;
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (state !== "playing") return;
+      dragging = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!dragging || state !== "playing") return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      targetLean = Math.max(-1, Math.min(1, dx / 90));
+      keys.duck = dy < -45;
+    });
+    window.addEventListener("pointerup", () => {
+      dragging = false;
+      targetLean = 0;
+      keys.duck = false;
+    });
+
+    // 老師清單（最多 3 人，對應你上傳的 3 張臉）
+    let teachers = [];
+    let chalks = [];
+    let lastTime = 0;
+
+    function createTeacher(slotIndex) {
+      const slotX = slotIndex === 0 ? 0 : slotIndex === 1 ? -0.34 : 0.34;
+      const colors = ["#3b82f6", "#10b981", "#8b5cf6"];
+      return {
+        id: slotIndex,
+        faceKey: "t" + slotIndex,
+        xNorm: slotX,
+        suitColor: colors[slotIndex],
+        cooldown: 1.0 + slotIndex * 0.6,
+        windup: 0, // >0 代表正在舉手準備丟
+        throwAnim: 0,
+        pendingType: "straight"
+      };
+    }
+
+    function startGame() {
+      startOverlay.style.display = "none";
+      gameOverOverlay.style.display = "none";
+      score = 0;
+      scoreEl.innerText = 0;
+      playerLean = 0;
+      targetLean = 0;
+      playerDuck = 0;
+      duckTimer = 0;
+      knockback = null;
+      chalks = [];
+      teachers = [createTeacher(0)];
+      state = "playing";
+      lastTime = performance.now();
+    }
+
+    function getPlayerPos() {
+      const w = canvas.width, h = canvas.height;
+      const leanOffset = playerLean * Math.min(w * 0.24, 165);
+      const baseX = w / 2 + leanOffset;
+      const headY = h * 0.72 + playerDuck * (h * 0.16);
+      const headR = Math.min(w, h) * 0.068;
+      return { x: baseX, headY, headR, bodyY: headY + headR * 1.15 };
+    }
+
+    function spawnChalk(teacher, type) {
+      const w = canvas.width, h = canvas.height;
+      const startX = w / 2 + teacher.xNorm * Math.min(w * 0.85, 760);
+      const startY = h * 0.34;
+      const p = getPlayerPos();
+
+      let aimX = p.x;
+      if (type === "lead") {
+        aimX = p.x + Math.sign(playerLean || (Math.random() - 0.5)) * 75;
+      } else if (type === "double") {
+        aimX = p.x + (Math.random() - 0.5) * 110;
+      } else {
+        aimX = p.x + (Math.random() - 0.5) * 45;
+      }
+      aimX = Math.max(w * 0.18, Math.min(w * 0.82, aimX));
+
+      const aimY = type === "lob" ? h * 0.88 : h * 0.73;
+      const speedScale = Math.min(1.9, 1 + score * 0.025);
+      const flightTime = (type === "lob" ? 1.05 : 0.82) / speedScale;
+
+      chalks.push({
+        startX,
+        startY,
+        targetX: aimX,
+        targetY: aimY,
+        t: 0,
+        duration: flightTime,
+        type,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() > 0.5 ? 1 : -1) * 16,
+        scored: false
+      });
+    }
+
+    function update(dt) {
+      if (state === "playing") {
+        // 控制玩家傾斜
+        if (!dragging) {
+          if (keys.left && !keys.right) targetLean = -1;
+          else if (keys.right && !keys.left) targetLean = 1;
+          else targetLean = 0;
+        }
+        playerLean += (targetLean - playerLean) * Math.min(1, dt * 11);
+
+        const targetDuck = keys.duck ? 1 : 0;
+        playerDuck += (targetDuck - playerDuck) * Math.min(1, dt * 12);
+        if (keys.duck) duckTimer += dt;
+        else duckTimer = 0;
+
+        // 隨著閃避數量增加老師（最多 3 人）
+        if (score >= 5 && teachers.length < 2) teachers.push(createTeacher(1));
+        if (score >= 12 && teachers.length < 3) teachers.push(createTeacher(2));
+
+        // 老師投擲邏輯
+        const diff = Math.min(1.85, 1 + score * 0.028);
+        for (const t of teachers) {
+          if (t.throwAnim > 0) t.throwAnim = Math.max(0, t.throwAnim - dt * 4);
+          if (t.windup > 0) {
+            t.windup -= dt;
+            if (t.windup <= 0) {
+              t.throwAnim = 1;
+              spawnChalk(t, t.pendingType);
+              if (t.pendingType === "double") {
+                spawnChalk(t, "double");
+              }
+              t.cooldown = (1.35 + Math.random() * 0.75) / diff;
+            }
+          } else {
+            t.cooldown -= dt;
+            if (t.cooldown <= 0) {
+              if (duckTimer > 0.9) {
+                t.pendingType = "lob";
+              } else if (score >= 15 && Math.random() < 0.25) {
+                t.pendingType = "double";
+              } else if (score >= 6 && Math.random() < 0.35) {
+                t.pendingType = "lead";
+              } else {
+                t.pendingType = "straight";
+              }
+              t.windup = Math.max(0.28, 0.5 / diff);
+            }
+          }
+        }
+
+        // 粉筆飛行與碰撞
+        const p = getPlayerPos();
+        for (let i = chalks.length - 1; i >= 0; i--) {
+          const c = chalks[i];
+          c.t += dt / c.duration;
+          c.rot += c.rotSpeed * dt;
+
+          const curX = c.startX + (c.targetX - c.startX) * c.t;
+          const arcLift = c.type === "lob" ? Math.sin(c.t * Math.PI) * (canvas.height * 0.38) : Math.sin(c.t * Math.PI) * 35;
+          const curY = c.startY + (c.targetY - c.startY) * c.t - arcLift;
+          const scale = 0.3 + c.t * 1.15;
+
+          // 接近玩家時判定碰撞
+          if (c.t >= 0.88 && c.t <= 1.06) {
+            const hitHead = Math.hypot(curX - p.x, curY - p.headY) < p.headR * 0.88;
+            const hitBody = playerDuck < 0.65 && Math.abs(curX - p.x) < p.headR * 0.78 && curY > p.headY && curY < p.headY + p.headR * 1.75;
+            if (hitHead || hitBody) {
+              if (c.type === "lob" || playerDuck < 0.78) {
+                state = "gameover";
+                knockback = { x: p.x, y: p.headY, vx: (Math.random() > 0.5 ? 1 : -1) * 420, vy: -520, rot: 0 };
+                finalScoreText.innerText = `你成功閃避了 ${score} 根粉筆`;
+                if (score > highScore) {
+                  highScore = score;
+                  highScoreEl.innerText = highScore;
+                  localStorage.setItem("chalk_high_score", highScore);
+                }
+                gameOverOverlay.style.display = "flex";
+                return;
+              }
+            }
+          }
+
+          if (c.t >= 1.15) {
+            if (!c.scored) {
+              c.scored = true;
+              score++;
+              scoreEl.innerText = score;
+            }
+            chalks.splice(i, 1);
+          }
+        }
+      } else if (state === "gameover" && knockback) {
+        knockback.x += knockback.vx * dt;
+        knockback.y += knockback.vy * dt;
+        knockback.vy += 1200 * dt;
+        knockback.rot += 10 * dt;
+      }
+    }
+
+    function drawClassroom() {
+      const w = canvas.width, h = canvas.height;
+      // 教室牆壁
+      ctx.fillStyle = "#efe6d0";
+      ctx.fillRect(0, 0, w, h);
+
+      // 講台上方黑板
+      const bbW = Math.min(w * 0.86, 900);
+      const bbH = h * 0.36;
+      const bbX = (w - bbW) / 2;
+      const bbY = h * 0.08;
+      ctx.fillStyle = "#234a36";
+      ctx.fillRect(bbX, bbY, bbW, bbH);
+      ctx.strokeStyle = "#8b5a2b";
+      ctx.lineWidth = 10;
+      ctx.strokeRect(bbX, bbY, bbW, bbH);
+
+      // 黑板上的隨意粉筆字
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.font = "16px sans-serif";
+      ctx.fillText("1 + 1 = 2", bbX + 28, bbY + 42);
+      ctx.fillText("認真上課！", bbX + bbW - 110, bbY + 44);
+
+      // 講台
+      ctx.fillStyle = "#a47148";
+      ctx.fillRect(0, h * 0.44, w, h * 0.14);
+      ctx.fillStyle = "#6f4e37";
+      ctx.fillRect(0, h * 0.56, w, h * 0.04);
+
+      // 地板
+      ctx.fillStyle = "#d5c7a9";
+      ctx.fillRect(0, h * 0.6, w, h * 0.4);
+    }
+
+    function drawFaceOrFallback(key, cx, cy, rx, ry, fallbackColor) {
+      const img = faceImgs[key];
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.clip();
+        ctx.drawImage(img, cx - rx, cy - ry, rx * 2, ry * 2);
+      } else {
+        ctx.fillStyle = fallbackColor;
+        ctx.fill();
+        ctx.fillStyle = "#333";
+        ctx.beginPath();
+        ctx.arc(cx - rx * 0.3, cy - ry * 0.1, rx * 0.1, 0, Math.PI * 2);
+        ctx.arc(cx + rx * 0.3, cy - ry * 0.1, rx * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawTeachers() {
+      const w = canvas.width, h = canvas.height;
+      for (const t of teachers) {
+        const tx = w / 2 + t.xNorm * Math.min(w * 0.85, 760);
+        const ty = h * 0.39;
+        const headR = Math.min(w, h) * 0.056;
+
+        // 身體
+        ctx.fillStyle = t.suitColor;
+        ctx.beginPath();
+        ctx.roundRect(tx - headR * 1.15, ty + headR * 0.55, headR * 2.3, headR * 2.4, 18);
+        ctx.fill();
+
+        // 舉手蓄力動畫
+        const armAngle = t.windup > 0 ? -1.1 : t.throwAnim > 0 ? 0.9 : 0.2;
+        ctx.save();
+        ctx.translate(tx + headR * 1.1, ty + headR * 0.85);
+        ctx.rotate(armAngle);
+        ctx.fillStyle = t.suitColor;
+        ctx.fillRect(-8, 0, 16, headR * 1.25);
+        ctx.fillStyle = "#fcd5b5";
+        ctx.beginPath();
+        ctx.arc(0, headR * 1.28, 9, 0, Math.PI * 2);
+        ctx.fill();
+        if (t.windup > 0) {
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(-4, headR * 1.15, 22, 7);
+        }
+        ctx.restore();
+
+        // 老師的臉（P上去的去背頭像）
+        drawFaceOrFallback(t.faceKey, tx, ty - headR * 0.1, headR * 0.95, headR * 1.12, "#f9d5bb");
+      }
+    }
+
+    function drawChalks() {
+      for (const c of chalks) {
+        const curX = c.startX + (c.targetX - c.startX) * c.t;
+        const arcLift = c.type === "lob" ? Math.sin(c.t * Math.PI) * (canvas.height * 0.38) : Math.sin(c.t * Math.PI) * 35;
+        const curY = c.startY + (c.targetY - c.startY) * c.t - arcLift;
+        const scale = 0.35 + c.t * 1.15;
+
+        ctx.save();
+        ctx.translate(curX, curY);
+        ctx.rotate(c.rot);
+        ctx.scale(scale, scale);
+
+        // 粉筆陰影與本體
+        ctx.fillStyle = c.type === "lob" ? "#ffeb3b" : "#ffffff";
+        ctx.strokeStyle = "rgba(0,0,0,0.28)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-22, -6, 44, 12, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawPlayerAndDesk() {
+      const w = canvas.width, h = canvas.height;
+      const p = getPlayerPos();
+
+      if (state === "gameover" && knockback) {
+        ctx.save();
+        ctx.translate(knockback.x, knockback.y);
+        ctx.rotate(knockback.rot);
+        drawFaceOrFallback("player", 0, 0, p.headR * 0.95, p.headR * 1.1, "#f3c6a5");
+        ctx.restore();
+      } else {
+        // 身體背影／傾斜
+        ctx.save();
+        ctx.translate(p.x, p.headY);
+        ctx.rotate(playerLean * 0.25);
+        ctx.fillStyle = "#374151";
+        ctx.beginPath();
+        ctx.roundRect(-p.headR * 1.1, p.headR * 0.65, p.headR * 2.2, p.headR * 2.2, 20);
+        ctx.fill();
+
+        // 主角的臉（P上去的去背頭像）
+        drawFaceOrFallback("player", 0, 0, p.headR * 0.95, p.headR * 1.12, "#f3c6a5");
+        ctx.restore();
+      }
+
+      // 課桌（放在最前景，趴下時會躲到桌子後面）
+      const deskW = Math.min(w * 0.72, 560);
+      const deskH = h * 0.14;
+      const deskX = (w - deskW) / 2;
+      const deskY = h * 0.87;
+      ctx.fillStyle = "#c89d66";
+      ctx.fillRect(deskX, deskY, deskW, deskH);
+      ctx.fillStyle = "#9c7040";
+      ctx.fillRect(deskX, deskY, deskW, 12);
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      update(dt);
+      drawClassroom();
+      drawTeachers();
+      drawChalks();
+      drawPlayerAndDesk();
+
+      requestAnimationFrame(loop);
+    }
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
